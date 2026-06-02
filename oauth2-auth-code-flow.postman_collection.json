@@ -1,0 +1,346 @@
+{
+  "info": {
+    "name": "OAuth 2.0 Authorization Code Flow with PKCE",
+    "_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "description": "Full Authorization Code flow against Keycloak -- no browser needed.\n\nRealm: api-security\nClient: spa-token-demo (public, PKCE)\nUser: student / student\n\n## How to use\n\nRun the requests in order (1 -> 2 -> 3 -> 4). Each step passes data to the next via collection variables.\n\n1. **Step 1** -- GET the authorization endpoint. Generates PKCE parameters, sends the auth request, and parses the Keycloak login form action URL from the HTML response.\n2. **Step 2** -- POST username/password to Keycloak's login form. Keycloak authenticates and returns a 302 redirect with the authorization code. The script extracts the code from the Location header.\n3. **Step 3** -- POST to the token endpoint. Exchanges the authorization code + code_verifier for access_token, id_token, and refresh_token.\n4. **Step 4** -- GET the API with the access token as a Bearer token.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "keycloak_base",
+      "value": "https://keycloak.192.168.50.10.nip.io",
+      "type": "string"
+    },
+    {
+      "key": "realm",
+      "value": "api-security",
+      "type": "string"
+    },
+    {
+      "key": "client_id",
+      "value": "spa-token-demo",
+      "type": "string"
+    },
+    {
+      "key": "redirect_uri",
+      "value": "https://spa-token-demo.192.168.50.10.nip.io/",
+      "type": "string"
+    },
+    {
+      "key": "api_base",
+      "value": "https://spa-token-demo.192.168.50.10.nip.io",
+      "type": "string"
+    },
+    {
+      "key": "username",
+      "value": "student",
+      "type": "string"
+    },
+    {
+      "key": "password",
+      "value": "student",
+      "type": "string"
+    },
+    {
+      "key": "code_verifier",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "code_challenge",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "state",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "login_action_url",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "authorization_code",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "access_token",
+      "value": "",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "Step 1 -- Authorization Request (get login form)",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Generate PKCE code_verifier (43-char base64url from 32 random bytes)",
+              "function base64url(buffer) {",
+              "    return btoa(String.fromCharCode(...new Uint8Array(buffer)))",
+              "        .replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');",
+              "}",
+              "",
+              "var randomBytes = new Uint8Array(32);",
+              "for (var i = 0; i < 32; i++) {",
+              "    randomBytes[i] = Math.floor(Math.random() * 256);",
+              "}",
+              "var codeVerifier = base64url(randomBytes.buffer);",
+              "",
+              "// SHA-256 hash of code_verifier -> code_challenge",
+              "var codeChallenge = CryptoJS.SHA256(codeVerifier)",
+              "    .toString(CryptoJS.enc.Base64)",
+              "    .replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');",
+              "",
+              "// Random state for CSRF protection",
+              "var stateBytes = new Uint8Array(16);",
+              "for (var i = 0; i < 16; i++) {",
+              "    stateBytes[i] = Math.floor(Math.random() * 256);",
+              "}",
+              "var state = base64url(stateBytes.buffer);",
+              "",
+              "pm.collectionVariables.set('code_verifier', codeVerifier);",
+              "pm.collectionVariables.set('code_challenge', codeChallenge);",
+              "pm.collectionVariables.set('state', state);",
+              "",
+              "console.log('PKCE code_verifier: ' + codeVerifier);",
+              "console.log('PKCE code_challenge: ' + codeChallenge);",
+              "console.log('state: ' + state);"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Parse the login form action URL from Keycloak's HTML response",
+              "var html = pm.response.text();",
+              "var match = html.match(/action=\"([^\"]+)\"/);",
+              "",
+              "if (match && match[1]) {",
+              "    // Keycloak HTML-encodes ampersands in the action URL",
+              "    var actionUrl = match[1].replace(/&amp;/g, '&');",
+              "    pm.collectionVariables.set('login_action_url', actionUrl);",
+              "    console.log('Login form action URL: ' + actionUrl);",
+              "",
+              "    pm.test('Login form action URL found', function () {",
+              "        pm.expect(actionUrl).to.include('login-actions/authenticate');",
+              "    });",
+              "} else {",
+              "    console.error('Could not find login form action URL in HTML response');",
+              "    pm.test('Login form action URL found', function () {",
+              "        pm.expect.fail('Could not parse form action URL from response');",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{keycloak_base}}/realms/{{realm}}/protocol/openid-connect/auth?response_type=code&client_id={{client_id}}&redirect_uri={{redirect_uri}}&scope=openid profile email&state={{state}}&code_challenge={{code_challenge}}&code_challenge_method=S256",
+          "host": ["{{keycloak_base}}"],
+          "path": ["realms", "{{realm}}", "protocol", "openid-connect", "auth"],
+          "query": [
+            { "key": "response_type", "value": "code" },
+            { "key": "client_id", "value": "{{client_id}}" },
+            { "key": "redirect_uri", "value": "{{redirect_uri}}" },
+            { "key": "scope", "value": "openid profile email" },
+            { "key": "state", "value": "{{state}}" },
+            { "key": "code_challenge", "value": "{{code_challenge}}" },
+            { "key": "code_challenge_method", "value": "S256" }
+          ]
+        },
+        "description": "Sends the authorization request to Keycloak.\n\nThe pre-request script generates PKCE parameters:\n- code_verifier -- random 43-char string (kept secret, used in Step 3)\n- code_challenge -- SHA-256 hash of code_verifier (sent to Keycloak)\n- state -- CSRF protection token\n\nKeycloak returns the HTML login page. The post-response script parses the form action URL (login-actions/authenticate?session_code=...) and saves it for Step 2."
+      },
+      "response": []
+    },
+    {
+      "name": "Step 2 -- Authenticate (POST credentials to login form)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Keycloak returns 302 redirect to redirect_uri?code=...&state=...",
+              "// With followRedirects disabled, we capture the Location header",
+              "var locationHeader = pm.response.headers.get('Location');",
+              "",
+              "if (locationHeader) {",
+              "    var url = new URL(locationHeader);",
+              "    var code = url.searchParams.get('code');",
+              "    var state = url.searchParams.get('state');",
+              "",
+              "    if (code) {",
+              "        pm.collectionVariables.set('authorization_code', code);",
+              "        console.log('Authorization code: ' + code);",
+              "        console.log('State: ' + state);",
+              "",
+              "        pm.test('Authorization code received', function () {",
+              "            pm.expect(code).to.be.a('string').and.not.be.empty;",
+              "        });",
+              "",
+              "        pm.test('State matches original request', function () {",
+              "            pm.expect(state).to.eql(pm.collectionVariables.get('state'));",
+              "        });",
+              "    } else {",
+              "        console.error('No code parameter in Location header: ' + locationHeader);",
+              "        pm.test('Authorization code received', function () {",
+              "            pm.expect.fail('Location header has no code parameter: ' + locationHeader);",
+              "        });",
+              "    }",
+              "} else {",
+              "    console.error('No Location header in response. Status: ' + pm.response.code);",
+              "    pm.test('302 redirect with Location header', function () {",
+              "        pm.expect.fail('Expected 302 redirect but got ' + pm.response.code);",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "protocolProfileBehavior": {
+        "followRedirects": false
+      },
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "username", "value": "{{username}}" },
+            { "key": "password", "value": "{{password}}" }
+          ]
+        },
+        "url": {
+          "raw": "{{login_action_url}}",
+          "host": ["{{login_action_url}}"]
+        },
+        "description": "Posts the user's credentials to Keycloak's login form.\n\nThe URL is the form action URL parsed from Step 1 (login-actions/authenticate?session_code=...).\n\nKeycloak validates the credentials and returns a 302 redirect to:\n  redirect_uri?code=<authorization_code>&state=<state>\n\nRedirect following is disabled (protocolProfileBehavior.followRedirects=false) so we can capture the Location header and extract the authorization code.\n\nThe post-response script:\n- Extracts the authorization code from the Location header\n- Verifies the state parameter matches Step 1 (CSRF check)\n- Saves the code for Step 3"
+      },
+      "response": []
+    },
+    {
+      "name": "Step 3 -- Token Exchange (code for tokens)",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "    var json = pm.response.json();",
+              "    pm.collectionVariables.set('access_token', json.access_token);",
+              "    console.log('access_token saved (' + json.expires_in + 's lifetime)');",
+              "",
+              "    // Decode and log the access token payload",
+              "    var parts = json.access_token.split('.');",
+              "    if (parts.length === 3) {",
+              "        var payload = JSON.parse(atob(parts[1]));",
+              "        console.log('access_token claims:', JSON.stringify(payload, null, 2));",
+              "    }",
+              "",
+              "    // Decode and log the id_token payload",
+              "    if (json.id_token) {",
+              "        var idParts = json.id_token.split('.');",
+              "        if (idParts.length === 3) {",
+              "            var idPayload = JSON.parse(atob(idParts[1]));",
+              "            console.log('id_token claims:', JSON.stringify(idPayload, null, 2));",
+              "        }",
+              "    }",
+              "",
+              "    pm.test('Token response contains access_token', function () {",
+              "        pm.expect(json).to.have.property('access_token');",
+              "    });",
+              "    pm.test('Token response contains id_token', function () {",
+              "        pm.expect(json).to.have.property('id_token');",
+              "    });",
+              "    pm.test('Token response contains refresh_token', function () {",
+              "        pm.expect(json).to.have.property('refresh_token');",
+              "    });",
+              "    pm.test('Token type is Bearer', function () {",
+              "        pm.expect(json.token_type).to.eql('Bearer');",
+              "    });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/x-www-form-urlencoded"
+          }
+        ],
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "grant_type", "value": "authorization_code" },
+            { "key": "code", "value": "{{authorization_code}}" },
+            { "key": "client_id", "value": "{{client_id}}" },
+            { "key": "redirect_uri", "value": "{{redirect_uri}}" },
+            { "key": "code_verifier", "value": "{{code_verifier}}" }
+          ]
+        },
+        "url": {
+          "raw": "{{keycloak_base}}/realms/{{realm}}/protocol/openid-connect/token",
+          "host": ["{{keycloak_base}}"],
+          "path": ["realms", "{{realm}}", "protocol", "openid-connect", "token"]
+        },
+        "description": "Exchanges the authorization code for tokens (back-channel request).\n\nParameters:\n- grant_type=authorization_code -- exchanging a code\n- code -- the authorization code from Step 2 (single-use, short-lived)\n- client_id -- identifies the public client\n- redirect_uri -- must match Step 1 exactly\n- code_verifier -- PKCE proof: Keycloak hashes this and compares to code_challenge from Step 1\n\nThe response contains:\n- access_token -- JWT for API calls\n- id_token -- JWT proving user identity (for the client)\n- refresh_token -- for getting new tokens without re-login\n- expires_in -- access token lifetime in seconds\n- token_type -- Bearer\n\nThe post-response script saves the access_token and decodes both tokens to the console."
+      },
+      "response": []
+    },
+    {
+      "name": "Step 4 -- Call the API with Bearer Token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test('API returns 200', function () {",
+              "    pm.response.to.have.status(200);",
+              "});",
+              "",
+              "console.log('API response:', pm.response.text());"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{access_token}}"
+          }
+        ],
+        "url": {
+          "raw": "{{api_base}}/api/notes",
+          "host": ["{{api_base}}"],
+          "path": ["api", "notes"]
+        },
+        "description": "Calls the spa-token-demo API using the access token from Step 3.\n\nThe access token is sent in the Authorization header as a Bearer token.\nThe API (Spring Boot Resource Server) validates the JWT:\n- Verifies the signature using Keycloak's JWKS endpoint\n- Checks iss, aud, and exp claims\n- Extracts the username from preferred_username claim\n- Returns only notes belonging to the authenticated user"
+      },
+      "response": []
+    }
+  ]
+}
